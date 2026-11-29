@@ -1,0 +1,126 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<meta name="viewport" content="width=device-width,initial-scale=1">
+<title>CareerPath AI</title>
+<style>
+body{font-family:system-ui,sans-serif;max-width:860px;margin:0 auto;padding:24px;color:#1d1d1f;background:#fafafa}
+h1{margin:0 0 4px}.sub{color:#666;margin-top:0}
+.card{background:#fff;border:1px solid #e5e5e5;border-radius:12px;padding:20px;margin:16px 0}
+label{display:block;font-weight:600;margin:12px 0 4px}
+input,textarea,select{width:100%;padding:9px;border:1px solid #ccc;border-radius:8px;font:inherit;box-sizing:border-box}
+button{background:#2563eb;color:#fff;border:0;border-radius:8px;padding:10px 18px;font:inherit;cursor:pointer;margin:4px 0}
+button:disabled{opacity:.5;cursor:default}
+.tabs button{background:#e5e7eb;color:#111;margin-right:6px}.tabs button.on{background:#2563eb;color:#fff}
+.bar{height:10px;background:#e5e7eb;border-radius:6px;overflow:hidden}.bar div{height:100%;background:#16a34a}
+.pill{display:inline-block;padding:2px 10px;border-radius:99px;background:#eef2ff;margin:3px;font-size:14px}
+.high{background:#fee2e2}.medium{background:#fef3c7}.low{background:#e0f2fe}
+.week{border-left:3px solid #2563eb;padding-left:14px;margin:18px 0}
+.week label{font-weight:400;display:flex;gap:8px;align-items:flex-start}
+.err{color:#b91c1c}
+.secondary{background:#6b7280}
+</style>
+</head>
+<body>
+<h1>CareerPath AI</h1>
+<p class="sub">Discover your path, see the gap, and follow a plan.</p>
+<div id="app"></div>
+<script>
+const $ = s => document.querySelector(s);
+const KEY = "careerpath-v1";
+const GOALS = ["Not sure","AI/ML Engineer","Data Scientist","Full Stack Developer","Backend Developer","Cybersecurity Analyst","Embedded Systems Engineer","DevOps Engineer","Mobile Developer"];
+const esc = s => String(s ?? "").replace(/[&<>"']/g, c => ({"&":"&amp;","<":"&lt;",">":"&gt;",'"':"&quot;","'":"&#39;"}[c]));
+
+let state = JSON.parse(localStorage.getItem(KEY) || "null");
+// state = { profile, plan, done: { "w-t": true } }
+const save = () => localStorage.setItem(KEY, JSON.stringify(state));
+
+function showForm() {
+  const p = state?.profile || {};
+  $("#app").innerHTML = `<div class="card"><form id="f">
+    <label>Education</label>
+    <input name="education" required placeholder="e.g. B.Tech Computer Science, 2nd year" value="${esc(p.education)}">
+    <label>Current skills (comma separated, level in brackets)</label>
+    <textarea name="skills" rows="3" placeholder="Python (intermediate), HTML (beginner), Git (beginner)">${esc(p.skillsRaw)}</textarea>
+    <label>Interests</label>
+    <input name="interests" placeholder="AI, web development, IoT" value="${esc(p.interests)}">
+    <label>Career goal</label>
+    <select name="goal">${GOALS.map(g => `<option ${g === p.goal ? "selected" : ""}>${esc(g)}</option>`).join("")}</select>
+    <label>Hours per week</label>
+    <input type="number" name="hours" min="1" max="60" value="${p.hours || 10}">
+    <label>Timeline (weeks)</label>
+    <input type="number" name="weeks" min="4" max="52" value="${p.weeks || 12}">
+    <p><button id="go">Build my plan</button></p>
+    <p id="msg" class="err"></p>
+  </form></div>`;
+  $("#f").onsubmit = submit;
+}
+
+async function submit(e) {
+  e.preventDefault();
+  const f = new FormData(e.target);
+  const skillsRaw = f.get("skills");
+  const profile = {
+    education: f.get("education"), skillsRaw, interests: f.get("interests"),
+    goal: f.get("goal"), hours: +f.get("hours"), weeks: +f.get("weeks"),
+  };
+  const skills = skillsRaw.split(",").map(s => s.trim()).filter(Boolean).map(s => {
+    const m = s.match(/^(.*?)\s*\((.*?)\)$/);
+    return m ? { name: m[1], level: m[2] } : { name: s, level: "beginner" };
+  });
+
+  const btn = $("#go");
+  btn.disabled = true; btn.textContent = "Thinking...";
+  try {
+    const r = await fetch("/api/analyze", {
+      method: "POST", headers: { "content-type": "application/json" },
+      body: JSON.stringify({ ...profile, skills }),
+    });
+    const data = await r.json();
+    if (!r.ok) throw new Error(data.error);
+    state = { profile, plan: data, done: {} };
+    save();
+    showResults("paths");
+  } catch (err) {
+    $("#msg").textContent = err.message;
+    btn.disabled = false; btn.textContent = "Build my plan";
+  }
+}
+
+function showResults(tab = "paths") {
+  const { plan } = state;
+  const total = plan.roadmap.reduce((n, w) => n + w.tasks.length, 0);
+  const doneCount = Object.values(state.done).filter(Boolean).length;
+  const pct = total ? Math.round(doneCount / total * 100) : 0;
+  const pills = arr => arr.map(s => `<span class="pill">${esc(s)}</span>`).join("");
+
+  const body = {
+    paths: plan.careerPaths.map(c => `<div class="card"><b>${esc(c.title)}</b><p>${esc(c.reason)}</p></div>`).join(""),
+    gap: `<h3>Target: ${esc(plan.targetRole)}</h3><p>${esc(plan.gapSummary)}</p>
+      <p><b>You already have:</b> ${pills(plan.existingSkills)}</p>
+      ${plan.missingSkills.map(m => `<div class="card"><span class="pill ${esc(m.priority)}">${esc(m.priority)}</span> <b>${esc(m.skill)}</b><p>${esc(m.why)}</p></div>`).join("")}`,
+    roadmap: plan.roadmap.map((w, i) => `<div class="week"><b>${esc(w.weeks)}: ${esc(w.focus)}</b>
+      ${w.tasks.map((t, j) => { const id = `${i}-${j}`; return `<label><input type="checkbox" data-id="${id}" ${state.done[id] ? "checked" : ""} style="width:auto;margin-top:4px"><span>${esc(t)}</span></label>`; }).join("")}
+      <p><i>Milestone: ${esc(w.milestone)}</i></p></div>`).join(""),
+    projects: plan.projects.map(p => `<div class="card"><span class="pill">${esc(p.level)}</span> <b>${esc(p.title)}</b><p>${esc(p.description)}</p><p>${pills(p.skills)}</p></div>`).join(""),
+  };
+
+  $("#app").innerHTML = `
+    <div class="card"><b>Progress: ${doneCount}/${total} tasks (${pct}%)</b><div class="bar"><div style="width:${pct}%"></div></div></div>
+    <div class="tabs">${Object.keys(body).map(t => `<button data-tab="${t}" class="${t === tab ? "on" : ""}">${t[0].toUpperCase() + t.slice(1)}</button>`).join("")}</div>
+    <div class="card">${body[tab]}</div>
+    <p><button id="edit" class="secondary">Edit profile</button> <button id="reset" class="secondary">Start over</button></p>`;
+
+  document.querySelectorAll("[data-tab]").forEach(b => b.onclick = () => showResults(b.dataset.tab));
+  document.querySelectorAll("[data-id]").forEach(c => c.onchange = () => {
+    state.done[c.dataset.id] = c.checked; save(); showResults("roadmap");
+  });
+  $("#edit").onclick = showForm;
+  $("#reset").onclick = () => { state = null; localStorage.removeItem(KEY); showForm(); };
+}
+
+state?.plan ? showResults() : showForm();
+</script>
+</body>
+</html>
