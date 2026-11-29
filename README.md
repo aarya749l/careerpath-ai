@@ -36,7 +36,7 @@ The browser sends the student profile to `POST /api/analyze`. The server sends t
 - Express (HTTP server)
 
 ## Demo video
-[Watch the CareerPath AI demo](https://github.com/user-attachments/assets/64caba2b-c70c-4ae4-b62c-5a76c8247078)
+[Watch the CareerPath AI demo](https://raw.githubusercontent.com/aarya749l/careerpath-ai/main/careerpath-ai-demo.mp4)
 
 The walkthrough uses a clearly labeled sample AI response; it does not make a live request to the Anthropic API.
 
